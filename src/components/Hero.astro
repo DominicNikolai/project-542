@@ -1,0 +1,165 @@
+<video id="webcam" playsinline></video>
+
+<div class="minion-head">
+	<div class="goggle-strap"></div>
+	<div class="goggle">
+		<div class="eye-white">
+			<div class="upper-lid"></div>
+			<div class="lower-lid"></div>
+			<div class="iris">
+				<div class="pupil"></div>
+			</div>
+		</div>
+	</div>
+</div>
+
+<script>
+  import gsap from "gsap";
+import { Hands } from "@mediapipe/hands";
+import { Camera } from "@mediapipe/camera_utils";
+
+gsap.registerPlugin();
+
+const iris = document.querySelector(".iris");
+const upperLid = document.querySelector(".upper-lid");
+const lowerLid = document.querySelector(".lower-lid");
+const video = document.querySelector("#webcam");
+const eyeWhite = document.querySelector(".eye-white");
+
+let isBlinking = false;
+let wasHandClosed = false;
+
+function isHandClosed(hand) {
+	const fingerTips = [8, 12, 16, 20];
+	const fingerBases = [5, 9, 13, 17];
+
+	return fingerTips.every((tip, index) => {
+		const base = fingerBases[index];
+		return hand[tip].y > hand[base].y;
+	});
+}
+
+function onResults(results) {
+	if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+		const hand = results.multiHandLandmarks[0];
+
+		const index = hand[8];
+
+		const x = (index.x - 0.5) * 40;
+		const y = (index.y - 0.5) * 40;
+
+		const eyeWhiteRect = eyeWhite.getBoundingClientRect();
+		const irisRect = iris.getBoundingClientRect();
+		const maxX = (eyeWhiteRect.width - irisRect.width) / 2;
+		const maxY = (eyeWhiteRect.height - irisRect.height) / 2;
+
+		const limitedX = Math.min(maxX, Math.max(-maxX, x));
+		const limitedY = Math.min(maxY, Math.max(-maxY, y));
+
+		gsap.to(iris, {
+			x: limitedX,
+			y: limitedY,
+			duration: 0.2,
+			ease: "power1.out"
+		});
+
+		const handClosed = isHandClosed(hand);
+
+		if (handClosed && !wasHandClosed) {
+			blink();
+		}
+		wasHandClosed = handClosed;
+	}
+}
+
+function blink() {
+	if (isBlinking) return;
+	isBlinking = true;
+
+	const timeline = gsap.timeline({
+		onComplete: () => {
+			isBlinking = false;
+		}
+	});
+
+	timeline
+		.to(upperLid, {
+			top: "0px",
+			duration: 0.15,
+			ease: "power2.inOut"
+		})
+		.to(
+			lowerLid,
+			{
+				bottom: "0px",
+				duration: 0.15,
+				ease: "power2.inOut"
+			},
+			"<"
+		)
+		.to(upperLid, {
+			top: "-64px",
+			duration: 0.15,
+			ease: "power2.out"
+		})
+		.to(
+			lowerLid,
+			{
+				bottom: "-64px",
+				duration: 0.15,
+				ease: "power2.out"
+			},
+			"<"
+		);
+}
+
+async function init() {
+	try {
+		const stream = await navigator.mediaDevices.getUserMedia({
+			video: {
+				width: 640,
+				height: 480
+			}
+		});
+
+		video.srcObject = stream;
+		await video.play();
+
+		const hands = new Hands({
+			locateFile: (file) =>
+				`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+		});
+
+		hands.setOptions({
+			maxNumHands: 1,
+			modelComplexity: 1,
+			minDetectionConfidence: 0.5,
+			minTrackingConfidence: 0.5
+		});
+
+		hands.onResults(onResults);
+
+		const camera = new Camera(video, {
+			onFrame: async () => {
+				await hands.send({ image: video });
+			},
+			width: 640,
+			height: 480
+		});
+
+		await camera.start();
+
+		gsap.from(".minion-head", {
+			scale: 0.5,
+			opacity: 0,
+			duration: 1,
+			ease: "elastic.out(1, 0.5)"
+		});
+	} catch (error) {
+		console.error("Error al inicializar:", error);
+		alert("Permite el acceso a la cámara para que el ojo funcione.");
+	}
+}
+
+init();
+</script>
